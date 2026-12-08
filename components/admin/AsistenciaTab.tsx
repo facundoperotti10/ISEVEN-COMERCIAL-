@@ -131,6 +131,12 @@ export function AsistenciaTab({ staff, events, today, supabase, onEventsChange }
   const nombreMes = (ym: string) =>
     new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ym}-15T12:00:00Z`));
 
+  // Botones con los últimos 6 meses (el actual primero).
+  const ultimosMeses = Array.from({ length: 6 }, (_, i) => {
+    const [y, m] = mesActual.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1 - i, 15)).toISOString().slice(0, 7);
+  });
+
   const monthStats = staff.map((s) => {
     const ev = (mesEvents ?? []).filter((e) => e.staff_id === s.id);
     const lates = ev.filter((e) => e.late_minutes > 0).length;
@@ -243,15 +249,22 @@ export function AsistenciaTab({ staff, events, today, supabase, onEventsChange }
       <section className="card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-base font-bold">Resumen de {nombreMes(mes)}</h2>
-          <input
-            id="asistencia-mes"
-            type="month"
-            value={mes}
-            max={mesActual}
-            onChange={(e) => e.target.value && setMes(e.target.value)}
-            aria-label="Elegir mes"
-            className="rounded-full border border-border bg-bg-elevated px-3 py-1.5 text-sm focus:border-primary-bright focus:outline-none"
-          />
+          <div className="flex flex-wrap gap-2">
+            {ultimosMeses.map((ym) => (
+              <button
+                key={ym}
+                type="button"
+                onClick={() => setMes(ym)}
+                className={`rounded-full px-3.5 py-1.5 text-sm font-medium capitalize transition ${
+                  mes === ym
+                    ? 'bg-primary-bright text-bg'
+                    : 'border border-border text-text-secondary hover:bg-bg-elevated hover:text-text'
+                }`}
+              >
+                {nombreMes(ym)}
+              </button>
+            ))}
+          </div>
         </div>
         {!mesEvents && <p className="mb-2 text-sm text-text-muted">Cargando {nombreMes(mes)}…</p>}
         <div className="overflow-x-auto">
