@@ -103,8 +103,36 @@ export function AsistenciaTab({ staff, events, today, supabase, onEventsChange }
       });
   }, [supabase]);
 
+  // Mes del resumen: el actual usa los datos ya cargados; otro mes se trae aparte.
+  const mesActual = today.slice(0, 7);
+  const [mes, setMes] = useState(mesActual);
+  const [otroMes, setOtroMes] = useState<{ mes: string; data: ClockEvent[] } | null>(null);
+  useEffect(() => {
+    if (mes === mesActual || !/^\d{4}-\d{2}$/.test(mes)) return;
+    const [y, m] = mes.split('-').map(Number);
+    const siguiente = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+    let cancel = false;
+    supabase
+      .from('clock_events')
+      .select('*')
+      .gte('work_date', `${mes}-01`)
+      .lt('work_date', siguiente)
+      .order('at')
+      .then(({ data }) => {
+        if (!cancel) setOtroMes({ mes, data: data ?? [] });
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [mes, mesActual, supabase]);
+  const mesEvents = mes === mesActual ? events : otroMes?.mes === mes ? otroMes.data : null;
+  const tardes = (mesEvents ?? []).filter((e) => e.late_minutes > 0).sort((a, b) => b.at.localeCompare(a.at));
+  const nombre = (id: string) => staff.find((x) => x.id === id)?.name ?? '—';
+  const nombreMes = (ym: string) =>
+    new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ym}-15T12:00:00Z`));
+
   const monthStats = staff.map((s) => {
-    const ev = events.filter((e) => e.staff_id === s.id);
+    const ev = (mesEvents ?? []).filter((e) => e.staff_id === s.id);
     const lates = ev.filter((e) => e.late_minutes > 0).length;
     const dates = [...new Set(ev.map((e) => e.work_date))];
     const minutes = dates.reduce((acc, d) => acc + (workedMinutes(ev.filter((e) => e.work_date === d)) ?? 0), 0);
@@ -213,7 +241,19 @@ export function AsistenciaTab({ staff, events, today, supabase, onEventsChange }
       </section>
 
       <section className="card p-4">
-        <h2 className="mb-3 font-display text-base font-bold">Resumen del mes</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-base font-bold">Resumen de {nombreMes(mes)}</h2>
+          <input
+            id="asistencia-mes"
+            type="month"
+            value={mes}
+            max={mesActual}
+            onChange={(e) => e.target.value && setMes(e.target.value)}
+            aria-label="Elegir mes"
+            className="rounded-full border border-border bg-bg-elevated px-3 py-1.5 text-sm focus:border-primary-bright focus:outline-none"
+          />
+        </div>
+        {!mesEvents && <p className="mb-2 text-sm text-text-muted">Cargando {nombreMes(mes)}…</p>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-sm">
             <thead>
@@ -239,6 +279,39 @@ export function AsistenciaTab({ staff, events, today, supabase, onEventsChange }
           </table>
         </div>
         <p className="mt-3 text-xs text-text-muted">Cada 3 llegadas tarde en el mes (entrada o vuelta de comer) se descuentan USD 20.</p>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="mb-3 font-display text-base font-bold">
+          Historial de llegadas tarde · {nombreMes(mes)} ({tardes.length})
+        </h2>
+        {mesEvents && tardes.length === 0 && <p className="text-sm text-text-muted">Nadie llegó tarde este mes.</p>}
+        {tardes.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-text-muted">
+                  <th className="pb-2 font-medium">Día</th>
+                  <th className="pb-2 font-medium">Persona</th>
+                  <th className="pb-2 font-medium">Qué</th>
+                  <th className="pb-2 font-medium">Hora</th>
+                  <th className="pb-2 font-medium">Tarde</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tardes.map((e) => (
+                  <tr key={e.id} className="border-t border-border">
+                    <td className="py-2.5">{fechaLarga(e.work_date)}</td>
+                    <td className="py-2.5 font-medium">{nombre(e.staff_id)}</td>
+                    <td className="py-2.5 text-text-secondary">{KIND_LABEL[e.kind]}</td>
+                    <td className="stat-number py-2.5">{horaAR(e.at)}</td>
+                    <td className="stat-number py-2.5 text-red">+{e.late_minutes} min</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <div className="grid gap-4 md:grid-cols-2">
